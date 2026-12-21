@@ -1,0 +1,200 @@
+diff --git a/chrome-extension/src/background/index.ts b/chrome-extension/src/background/index.ts
+index 895d643..72b5619 100644
+--- a/chrome-extension/src/background/index.ts
++++ b/chrome-extension/src/background/index.ts
+@@ -51,17 +51,17 @@ const logger = createLogger('BACKGROUND');
+ 
+ const DEFAULT_SSE_URL = 'http://localhost:3006/sse';
+ const DEFAULT_WEBSOCKET_URL = 'ws://localhost:3006/message';
+-const DEFAULT_STREAMABLE_HTTP_URL = 'http://localhost:3006';
++const DEFAULT_STREAMABLE_HTTP_URL = 'http://localhost:3006/mcp';
+ 
+ // Connection type management
+ type ConnectionType = TransportType;
+-const DEFAULT_CONNECTION_TYPE: ConnectionType = 'sse';
++const DEFAULT_CONNECTION_TYPE: ConnectionType = 'streamable-http';
+ 
+ // Remote Config Manager
+ let remoteConfigManager: RemoteConfigManager | null = null;
+ 
+ // Background script state management with connection type support
+-let serverUrl: string = DEFAULT_SSE_URL;
++let serverUrl: string = DEFAULT_STREAMABLE_HTTP_URL;
+ let connectionType: ConnectionType = DEFAULT_CONNECTION_TYPE;
+ let isConnected: boolean = false;
+ let connectionCount: number = 0;
+@@ -96,7 +96,7 @@ async function initializeServerConfig(): Promise<void> {
+   } catch (error) {
+     logger.warn('[Background] Failed to load server config from storage, using defaults:', error);
+     connectionType = DEFAULT_CONNECTION_TYPE;
+-    serverUrl = DEFAULT_SSE_URL;
++    serverUrl = DEFAULT_STREAMABLE_HTTP_URL;
+     isInitialized = true;
+   }
+ }
+@@ -968,7 +968,9 @@ async function handleMcpMessage(
+ 
+       case 'mcp:get-server-config': {
+         const stored = await chrome.storage.local.get<{ mcpServerUrl?: string; mcpConnectionType?: ConnectionType }>(['mcpServerUrl', 'mcpConnectionType']);
+-        const defaultUrl = connectionType === 'websocket' ? DEFAULT_WEBSOCKET_URL : DEFAULT_SSE_URL;
++        const defaultUrl = connectionType === 'websocket' ? DEFAULT_WEBSOCKET_URL
++          : connectionType === 'streamable-http' ? DEFAULT_STREAMABLE_HTTP_URL
++          : DEFAULT_SSE_URL;
+         result = { 
+           uri: stored.mcpServerUrl || defaultUrl,
+           connectionType: stored.mcpConnectionType || connectionType
+diff --git a/pages/content/src/components/websites/gemini/chatInputHandler.ts b/pages/content/src/components/websites/gemini/chatInputHandler.ts
+index f0d994c..784375b 100644
+--- a/pages/content/src/components/websites/gemini/chatInputHandler.ts
++++ b/pages/content/src/components/websites/gemini/chatInputHandler.ts
+@@ -12,13 +12,14 @@ import { createLogger } from '@extension/shared/lib/logger';
+ const logger = createLogger('GeminiChatInputHandler');
+ 
+ const SELECTORS = {
+-  CHAT_INPUT: 'div.ql-editor.textarea.new-input-ui p',
+-  SUBMIT_BUTTON: 'button.mat-mdc-icon-button.send-button',
+-  FILE_UPLOAD_BUTTON: 'button[aria-label="Add files"]',
++  // Legacy gemini.google.com selectors first; enterprise.gemini.google.com uses a composer UI.
++  CHAT_INPUT: 'div.ql-editor.textarea.new-input-ui p, div.composer-ce-input[contenteditable="true"], div[role="textbox"][contenteditable="true"]',
++  SUBMIT_BUTTON: 'button.mat-mdc-icon-button.send-button, button.composer-send-btn, button[aria-label="提交"]',
++  FILE_UPLOAD_BUTTON: 'button[aria-label="Add files"], button.composer-add-files-btn',
+   FILE_INPUT: 'input[type="file"]',
+-  MAIN_PANEL: '.chat-web',
+-  DROP_ZONE: 'div[xapfileselectordropzone], .text-input-field, .input-area, .ql-editor',
+-  FILE_PREVIEW: '.file-preview, .xap-filed-upload-preview',
++  MAIN_PANEL: '.chat-web, .composer-input-box',
++  DROP_ZONE: 'div[xapfileselectordropzone], .text-input-field, .input-area, .ql-editor, .composer-ce-field',
++  FILE_PREVIEW: '.file-preview, .xap-filed-upload-preview, .composer-attachment',
+ };
+ 
+ /**
+diff --git a/pages/content/src/core/mcp-client.ts b/pages/content/src/core/mcp-client.ts
+index 0d8a473..dc67e24 100644
+--- a/pages/content/src/core/mcp-client.ts
++++ b/pages/content/src/core/mcp-client.ts
+@@ -121,8 +121,8 @@ class McpClient {
+           logMessage(`[McpClient] Failed to get server config: ${configError instanceof Error ? configError.message : String(configError)}`);
+           // Use default config if loading fails
+           useConnectionStore.getState().setServerConfig({
+-            uri: 'http://localhost:3006/sse',
+-            connectionType: 'sse',
++            uri: 'http://localhost:3006/mcp',
++            connectionType: 'streamable-http',
+             timeout: 5000,
+             retryAttempts: 3,
+             retryDelay: 2000
+diff --git a/pages/content/src/plugins/adapters/defaultConfigs/gemini.config.ts b/pages/content/src/plugins/adapters/defaultConfigs/gemini.config.ts
+index 01f3608..16716f3 100644
+--- a/pages/content/src/plugins/adapters/defaultConfigs/gemini.config.ts
++++ b/pages/content/src/plugins/adapters/defaultConfigs/gemini.config.ts
+@@ -8,15 +8,17 @@ import type { AdapterConfig } from './types';
+ export const GEMINI_DEFAULT_CONFIG: AdapterConfig = {
+   selectors: {
+     // Core selectors - essential for basic functionality
+-    chatInput: 'div.ql-editor.textarea.new-input-ui p, .ql-editor p, div[contenteditable="true"]',
+-    submitButton: 'button.mat-mdc-icon-button.send-button, button[aria-label*="Send"], button[data-testid="send-button"]',
+-    fileUploadButton: 'button[aria-label="Add files"], button[aria-label*="attach"]',
++    // enterprise.gemini.google.com (Gemini Enterprise) uses a "composer" UI, not Quill.
++    // Keep legacy selectors first for backwards compatibility with gemini.google.com.
++    chatInput: 'div.ql-editor.textarea.new-input-ui p, .ql-editor p, div.composer-ce-input[contenteditable="true"], div[role="textbox"][contenteditable="true"], div[contenteditable="true"]',
++    submitButton: 'button.mat-mdc-icon-button.send-button, button[aria-label*="Send"], button[data-testid="send-button"], button.composer-send-btn, button[aria-label="提交"]',
++    fileUploadButton: 'button[aria-label="Add files"], button[aria-label*="attach"], button.composer-add-files-btn',
+     fileInput: 'input[type="file"]',
+-    mainPanel: '.chat-web, .main-content, .conversation-container',
+-    dropZone: 'div[xapfileselectordropzone], .text-input-field, .input-area, .ql-editor, .chat-input-container',
+-    filePreview: '.file-preview, .xap-filed-upload-preview, .attachment-preview',
+-    buttonInsertionContainer: '.leading-actions-wrapper, .input-area .actions, .chat-input-actions',
+-    fallbackInsertion: '.input-area, .chat-input-container, .conversation-input',
++    mainPanel: '.chat-web, .main-content, .conversation-container, app-composer-input, .composer-input-box',
++    dropZone: 'div[xapfileselectordropzone], .text-input-field, .input-area, .ql-editor, .chat-input-container, .composer-ce-field',
++    filePreview: '.file-preview, .xap-filed-upload-preview, .attachment-preview, .composer-attachment',
++    buttonInsertionContainer: '.leading-actions-wrapper, .input-area .actions, .chat-input-actions, .composer-input-wrap, .input-box .composer-input-wrapper',
++    fallbackInsertion: '.input-area, .chat-input-container, .conversation-input, .composer-input-wrap, .input-box',
+     
+     // Extended selectors for enhanced functionality
+     newChatButton: 'button[aria-label*="New chat"], .new-chat-button',
+diff --git a/pages/content/src/plugins/adapters/gemini.adapter.ts b/pages/content/src/plugins/adapters/gemini.adapter.ts
+index ae54c84..d708ad2 100644
+--- a/pages/content/src/plugins/adapters/gemini.adapter.ts
++++ b/pages/content/src/plugins/adapters/gemini.adapter.ts
+@@ -32,15 +32,15 @@ export class GeminiAdapter extends BaseAdapterPlugin {
+ 
+   // Legacy selectors as fallbacks (will be removed once config system is stable)
+   private readonly fallbackSelectors = {
+-    CHAT_INPUT: 'div.ql-editor.textarea.new-input-ui p, .ql-editor p, div[contenteditable="true"]',
+-    SUBMIT_BUTTON: 'button.mat-mdc-icon-button.send-button, button[aria-label*="Send"], button[data-testid="send-button"]',
+-    FILE_UPLOAD_BUTTON: 'button[aria-label="Add files"], button[aria-label*="attach"]',
++    CHAT_INPUT: 'div.ql-editor.textarea.new-input-ui p, .ql-editor p, div.composer-ce-input[contenteditable="true"], div[role="textbox"][contenteditable="true"], div[contenteditable="true"]',
++    SUBMIT_BUTTON: 'button.mat-mdc-icon-button.send-button, button[aria-label*="Send"], button[data-testid="send-button"], button.composer-send-btn, button[aria-label="提交"]',
++    FILE_UPLOAD_BUTTON: 'button[aria-label="Add files"], button[aria-label*="attach"], button.composer-add-files-btn',
+     FILE_INPUT: 'input[type="file"]',
+-    MAIN_PANEL: '.chat-web, .main-content, .conversation-container',
+-    DROP_ZONE: 'div[xapfileselectordropzone], .text-input-field, .input-area, .ql-editor, .chat-input-container',
+-    FILE_PREVIEW: '.file-preview, .xap-filed-upload-preview, .attachment-preview',
+-    BUTTON_INSERTION_CONTAINER: '.leading-actions-wrapper, .input-area .actions, .chat-input-actions',
+-    FALLBACK_INSERTION: '.input-area, .chat-input-container, .conversation-input'
++    MAIN_PANEL: '.chat-web, .main-content, .conversation-container, app-composer-input, .composer-input-box',
++    DROP_ZONE: 'div[xapfileselectordropzone], .text-input-field, .input-area, .ql-editor, .chat-input-container, .composer-ce-field',
++    FILE_PREVIEW: '.file-preview, .xap-filed-upload-preview, .attachment-preview, .composer-attachment',
++    BUTTON_INSERTION_CONTAINER: '.leading-actions-wrapper, .input-area .actions, .chat-input-actions, .composer-input-wrap, .input-box .composer-input-wrapper',
++    FALLBACK_INSERTION: '.input-area, .chat-input-container, .conversation-input, .composer-input-wrap, .input-box'
+   };
+ 
+   // URL patterns for navigation tracking
+@@ -252,13 +252,22 @@ export class GeminiAdapter extends BaseAdapterPlugin {
+   }
+ 
+   getChipAnchors(): ChipAnchors | null {
+-    const p = document.querySelector(this.getSelector('chatInput').split(', ')[0].trim())
+-      ?? document.querySelector('.ql-editor p, .ql-editor');
++    // Query all chat-input selectors, not just the first — enterprise UI needs later entries.
++    const selectors = this.getSelector('chatInput').split(', ').map(s => s.trim());
++    let p: Element | null = null;
++    for (const selector of selectors) {
++      p = document.querySelector(selector);
++      if (p) break;
++    }
++    p = p ?? document.querySelector('.ql-editor p, .ql-editor, .composer-ce-input');
+     const input = ((p as HTMLElement | null)?.closest?.('.ql-editor') as HTMLElement | null)
++      ?? ((p as HTMLElement | null)?.closest?.('.composer-ce-input') as HTMLElement | null)
+       ?? (p as HTMLElement | null);
+     if (!input) return null;
+     const container = (input.closest('.text-input-field')
+       ?? input.closest('.input-area-container')
++      ?? input.closest('.composer-ce-field')
++      ?? input.closest('.composer-input-wrap')
+       ?? input.closest('.input-area')
+       ?? input.parentElement) as HTMLElement | null;
+     if (!container) return null;
+@@ -435,12 +444,14 @@ export class GeminiAdapter extends BaseAdapterPlugin {
+       return false;
+     }
+ 
+-    // Check if we're on a supported Gemini page (not just the homepage)
++    // Check if we're on a supported Gemini page (not just the homepage).
++    // enterprise.gemini.google.com uses /cid/<id>/ paths.
+     const supportedPatterns = [
+       /^https:\/\/gemini\.google\.com\/u\/\d+\/app\/.*/,  // User-specific app pages
+       /^https:\/\/gemini\.google\.com\/.*/,          // General app pages
+       /^https:\/\/gemini\.google\.com\/chat\/.*/,         // Chat pages
+-      /^https:\/\/gemini\.google\.com\/u\/\d+\/chat\/.*/  // User-specific chat pages
++      /^https:\/\/gemini\.google\.com\/u\/\d+\/chat\/.*/,  // User-specific chat pages
++      /^https:\/\/enterprise\.gemini\.google\.com\/.*/     // Gemini Enterprise
+     ];
+ 
+     const isSupported = supportedPatterns.some(pattern => pattern.test(currentUrl));
+diff --git a/pages/content/src/stores/connection.store.ts b/pages/content/src/stores/connection.store.ts
+index 19427a5..86c0022 100644
+--- a/pages/content/src/stores/connection.store.ts
++++ b/pages/content/src/stores/connection.store.ts
+@@ -28,8 +28,8 @@ export interface ConnectionState {
+ }
+ 
+ const defaultServerConfig: ServerConfig = {
+-  uri: 'http://localhost:3006/sse', // Default from migration guide, should be configurable
+-  connectionType: 'sse',
++  uri: 'http://localhost:3006/mcp', // Local proxy uses Streamable HTTP
++  connectionType: 'streamable-http',
+   timeout: 5000, // ms
+   retryAttempts: 3,
+   retryDelay: 2000, // ms

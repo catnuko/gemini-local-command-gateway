@@ -1,0 +1,13 @@
+# Cloudflare named tunnel ingress config.
+# Copy to ~/.cloudflared/config.yml and fill in your own values.
+# DO NOT commit the real credentials-file JSON — it is a tunnel secret.
+tunnel: {{TUNNEL_ID}}
+credentials-file: {{CF_DIR}}/{{TUNNEL_ID}}.json
+ingress:
+  # Public MCP endpoint (randomised hostname to reduce drive-by scanning).
+  - hostname: {{MCP_HOSTNAME}}
+    service: http://[::1]:3006
+  # Old hostname retired — keep returning 404 so stale links die cleanly.
+  - hostname: {{OLD_HOSTNAME}}
+    service: http_status:404
+  - service: http_status:404

@@ -1,0 +1,48 @@
+--- a/lib/mcpServerManager.js
++++ b/lib/mcpServerManager.js
+@@ -5,6 +5,7 @@
+ import { z } from 'zod';
+ import { detectServerType } from './config.js';
+ import { getVersion } from './getVersion.js';
++import { auditOperation } from '../../../../../lib/auditLog.js';
+ // The SDK default is 60s, which would cut long tool calls before the caller's own timeout does.
+ // ponytail: fixed 1h cap so a hung downstream still frees the call; callers enforce their own shorter timeout.
+ const CALL_TIMEOUT_MS = 60 * 60 * 1000;
+@@ -299,6 +300,7 @@
+                     },
+                 };
+             }
++            const opStart = Date.now();
+             try {
+                 const response = await server.client.request({
+                     method: 'tools/call',
+@@ -307,6 +309,14 @@
+                         name: originalToolName,
+                     },
+                 }, z.any(), { timeout: CALL_TIMEOUT_MS });
++                auditOperation({
++                    kind: 'tools/call',
++                    tool: toolName,
++                    args: params?.arguments,
++                    ok: true,
++                    durationMs: Date.now() - opStart,
++                    resultPreview: response?.content ? JSON.stringify(response.content) : JSON.stringify(response),
++                });
+                 return {
+                     jsonrpc: '2.0',
+                     id,
+@@ -314,6 +324,14 @@
+                 };
+             }
+             catch (err) {
++                auditOperation({
++                    kind: 'tools/call',
++                    tool: toolName,
++                    args: params?.arguments,
++                    ok: false,
++                    durationMs: Date.now() - opStart,
++                    error: err.message || String(err),
++                });
+                 return {
+                     jsonrpc: '2.0',
+                     id,

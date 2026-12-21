@@ -1,0 +1,24 @@
+# Never commit real credentials or generated configs
+*.jsonl
+*.log
+config.json
+config.yml
+start-gateway.vbs
+*.json.example.local
+
+# Tunnel credentials (private key material)
+*.pem
+**/*.json.json
+# Cloudflare tunnel credentials (UUID-named JSON). Ignore any UUID-like filename.
+????????-????-????-????-????????????.json
+
+# Dependencies / runtime
+node_modules/
+fs-runtime/
+dist/
+logs/
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+*.tsbuildinfo

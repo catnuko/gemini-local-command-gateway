@@ -1,0 +1,21 @@
+' Silent launcher for MCP gateway (proxy + cloudflared tunnel).
+' Template: replace {{TOKENS}} via scripts/setup.js before use.
+' Start via HKCU Run key or Windows Task Scheduler at logon. No console window.
+Option Explicit
+Dim shell, node, proxyEntry, configPath, cf, cfWorkDir, logDir
+Set shell = CreateObject("WScript.Shell")
+
+node = "{{NODE}}"
+proxyEntry = "{{ROOT}}\node_modules\@srbhptl39\mcp-superassistant-proxy\dist\index.js"
+configPath = "{{ROOT}}\config.json"
+cf = "{{CLOUDFLARED}}"
+cfWorkDir = "{{CF_DIR}}"
+logDir = "{{ROOT}}\logs"
+
+If Not shell.CurrentDirectory = cfWorkDir Then shell.CurrentDirectory = cfWorkDir
+
+' Launch proxy (stdout/stderr appended to proxy.log through cmd redirection)
+shell.Run """" & node & """ """ & proxyEntry & """ --config """ & configPath & """ --outputTransport streamableHttp >> """ & logDir & "\proxy.log"" 2>&1", 0, False
+
+' Launch cloudflared named tunnel (reads ~/.cloudflared/config.yml)
+shell.Run """" & cf & """ tunnel --no-autoupdate run >> """ & logDir & "\cloudflared.log"" 2>&1", 0, False

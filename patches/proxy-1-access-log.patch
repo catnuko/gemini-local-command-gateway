@@ -1,0 +1,22 @@
+--- a/gateways/configToStreamableHttp.js
++++ b/gateways/configToStreamableHttp.js
+@@ -10,6 +10,7 @@
+ import { McpServerManager } from '../lib/mcpServerManager.js';
+ import { randomUUID } from 'node:crypto';
+ import { SessionAccessCounter } from '../lib/sessionAccessCounter.js';
++import { auditAccess } from '../../../../../lib/auditLog.js';
+ const setResponseHeaders = ({ res, headers, }) => Object.entries(headers).forEach(([key, value]) => {
+     res.setHeader(key, value);
+ });
+@@ -48,6 +49,11 @@
+     }
+     const app = express();
+     app.use(express.json());
++    // AUDIT: log every HTTP request with source IP / CF headers / UA / MCP method
++    app.use((req, _res, next) => {
++        auditAccess(req);
++        next();
++    });
+     if (corsOrigin) {
+         app.use(cors({
+             origin: corsOrigin,

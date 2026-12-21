@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "test-fs": {
+      "command": "{{NODE}}",
+      "args": [
+        "{{ROOT}}/fs-runtime/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js",
+        "{{FS_ROOT}}"
+      ]
+    },
+    "shell": {
+      "command": "{{NODE}}",
+      "args": [
+        "{{ROOT}}/shell-server.mjs"
+      ]
+    }
+  }
+}
